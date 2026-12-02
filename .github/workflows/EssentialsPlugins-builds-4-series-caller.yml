@@ -9,9 +9,12 @@ on:
 # 401s on the org GitHub Packages feed (PepperDash.ZoomRoom.Sdk + PepperDashEssentials v3 dev).
 # Grant the reusable build the scopes it needs: packages (read deps + publish the plugin) and
 # contents (create/delete releases & tags).
+# id-token: write is for the shared build's release-metadata job; GitHub checks it before the run
+# starts, so without it the whole run fails to start.
 permissions:
   contents: write
   packages: write
+  id-token: write
 
 jobs:
   # getVersion creates the tag and release, so it waits for the tests: a failing test means no new
