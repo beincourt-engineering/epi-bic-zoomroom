@@ -72,8 +72,18 @@ namespace PepperDash.Essentials.Plugins
         private bool _healthCheckRunning;
         private readonly object _healthLock = new object();
 
+        // What the panel's connection card shows (see PanelPairing and docs/panel-activation-and-resync.md).
+        // Kept without SDK calls so it can be read right after an SDK callback.
+        private bool _hasStoredPairing;
+        private int? _lastResultCode;
+        private bool _lastRequestUnanswered;
+        private DateTime? _lastAttemptUtc;
+        private DateTime? _nextRetryUtc;
+        private string _pairingProblem;
+
         public event EventHandler<bool> HealthStateChanged;
         public event EventHandler<string> PairingProblemChanged;
+        public event EventHandler PairingStatusChanged;
 
         public string Key { get; }
 
@@ -275,6 +285,7 @@ namespace PepperDash.Essentials.Plugins
                     _pendingPassword = null;
                     SafeRaise(() => HealthStateChanged?.Invoke(this, false));
                     ScheduleReconnect();
+                    RaisePairingStatus();
                 }
                 else if (state == ConnectionState.Connected || state == ConnectionState.Established)
                 {
@@ -285,7 +296,10 @@ namespace PepperDash.Essentials.Plugins
                     // Successfully reconnected — cancel any pending retry and start the schedule over.
                     CancelReconnect();
                     _policy.Connected();
+                    _hasStoredPairing = true;
+                    _pairingProblem = null;
                     SafeRaise(() => HealthStateChanged?.Invoke(this, true));
+                    RaisePairingStatus();
                 }
                 SafeRaise(() => ConnectionStateChanged?.Invoke(this, e));
             };
@@ -294,8 +308,11 @@ namespace PepperDash.Essentials.Plugins
             {
                 // Only timers are touched here: SDK commands made inside an SDK callback fail.
                 StopAnswerTimer();
+                _lastResultCode = e.ErrorCode;
+                _lastRequestUnanswered = false;
                 if (e.ErrorCode == 0)
                 {
+                    _hasStoredPairing = true;
                     this.LogInformation("PairRoomResult: [{ErrorCode}] {Message}",
                         e.ErrorCode, ZrcSdkCodes.GetPairRoomResultDescription(e.ErrorCode));
                     _storedPairingFallbackUsed = false;
@@ -316,6 +333,7 @@ namespace PepperDash.Essentials.Plugins
                     if (!_isConnected) ScheduleReconnect();
                 }
                 SafeRaise(() => PairRoomResult?.Invoke(this, e));
+                RaisePairingStatus();
             };
             _sdk.MeetingStatus           += (s, e) => SafeRaise(() => MeetingStatusChanged?.Invoke(this, e));
             _sdk.InstantMeetingStarted   += (s, e) => SafeRaise(() => InstantMeetingStarted?.Invoke(this, e));
@@ -418,12 +436,14 @@ namespace PepperDash.Essentials.Plugins
         // configured activation code. Waits ReconnectPolicy.StartupAnswerTimeoutMs for an answer.
         private void StartupPair()
         {
-            if (_sdk.CanRetryToPairLastRoom())
+            _hasStoredPairing = _sdk.CanRetryToPairLastRoom();
+            if (_hasStoredPairing)
             {
                 this.LogInformation("Stored pairing credentials found — reconnecting...");
                 _lastPairUsedStoredCredentials = true;
                 _startupRequestSent = true;
                 ArmAnswerTimer();
+                _lastAttemptUtc = DateTime.UtcNow;
                 _sdk.RetryToPairRoom();
             }
             else if (!string.IsNullOrEmpty(_activationCode))
@@ -437,8 +457,9 @@ namespace PepperDash.Essentials.Plugins
             }
             else
             {
-                this.LogInformation("No stored credentials and no activationCode configured. Use console command 'pairZoomRoom <code>'.");
+                this.LogInformation("No stored credentials and no activationCode configured. Enter the activation code on the touch panel, or use console command 'pairZoomRoom <code>'.");
             }
+            RaisePairingStatus();
         }
 
         // Zoom normally answers a pair request within a second or two. With no answer at all nothing
@@ -476,7 +497,9 @@ namespace PepperDash.Essentials.Plugins
 
             this.LogWarning("No answer from Zoom {Seconds} s after asking to pair; sending the repair now.",
                 ReconnectPolicy.StartupAnswerTimeoutMs / 1000);
+            _lastRequestUnanswered = true;
             ScheduleReconnect(sendNow: true);
+            RaisePairingStatus();
         }
 
         private void SafeRaise(Action raise)
@@ -514,6 +537,9 @@ namespace PepperDash.Essentials.Plugins
             _lastPairUsedStoredCredentials = false;
             _lastPairActivationCode = activationCode?.Trim();
             _noStoredPairing = false;
+            _lastResultCode = null;
+            _lastRequestUnanswered = false;
+            _lastAttemptUtc = DateTime.UtcNow;
             return _sdk.PairRoomWithActivationCode(activationCode);
         }
 
@@ -523,10 +549,24 @@ namespace PepperDash.Essentials.Plugins
         {
             _lastPairUsedStoredCredentials = true;
             _noStoredPairing = false;
+            _lastResultCode = null;
+            _lastRequestUnanswered = false;
+            _lastAttemptUtc = DateTime.UtcNow;
             return _sdk.RetryToPairRoom();
         }
 
-        public bool Unpair()        => _sdk.UnpairRoom();
+        public bool Unpair()
+        {
+            var ok = _sdk.UnpairRoom();
+            if (ok)
+            {
+                _hasStoredPairing = false;
+                _lastResultCode = null;
+                _pairingProblem = null;
+            }
+            RaisePairingStatus();
+            return ok;
+        }
 
         public bool RepairWithConfiguredCode()
         {
@@ -636,11 +676,117 @@ namespace PepperDash.Essentials.Plugins
 
             // The reason Court Central shows for the room until it is back online.
             var problem = ConnectionMessage.ForRefusal(refusals, errorCode, Key, tryingConfiguredCode);
+            _pairingProblem = problem;
             SafeRaise(() => PairingProblemChanged?.Invoke(this, problem));
 
             // Replaces the loop's next step, which was set for a failure that is not a refusal.
             RescheduleReconnect(delayMs);
         }
+
+        // ── Touch panel (docs/panel-activation-and-resync.md) ───────────────────
+
+        /// <summary>The panel card's facts, read without any SDK call.</summary>
+        public PairingFacts GetPairingFacts() => new PairingFacts
+        {
+            IsConnected = _isConnected,
+            AwaitingAnswer = _awaitingAnswer,
+            ReconnectScheduled = _reconnectTimer != null,
+            HasStoredPairing = _hasStoredPairing,
+            LastRequestUsedCode = _lastAttemptUtc.HasValue && !_lastPairUsedStoredCredentials,
+            LastResultCode = _lastResultCode,
+            LastRequestUnanswered = _lastRequestUnanswered,
+            ConsecutiveRefusals = _policy.ConsecutiveRefusals,
+            CodeConfigured = !string.IsNullOrEmpty(_activationCode),
+            CodeUsed = ConfiguredCodeAlreadyPaired(),
+            LastAttemptUtc = _lastAttemptUtc,
+            NextRetryUtc = _nextRetryUtc,
+            PairingProblem = _pairingProblem,
+        };
+
+        /// <summary>
+        /// Pairs with a code typed on the panel. The code is checked (16 digits) and logged by its last
+        /// four digits only; the answer timer is armed as at startup so a lost answer is still followed up.
+        /// </summary>
+        public string ActivateFromPanel(string activationCode)
+        {
+            if (_disposed || !_initialized) return PanelActionResult.Failed;
+            var code = PanelPairing.NormalizeActivationCode(activationCode);
+            if (code == null)
+            {
+                this.LogWarning("Activation code from the touch panel is not 16 digits; not sent.");
+                return PanelActionResult.InvalidCode;
+            }
+            if (_awaitingAnswer) return PanelActionResult.Busy;
+
+            this.LogInformation("Activating the Zoom Room from the touch panel with code {Code}.", PanelPairing.MaskActivationCode(code));
+            _startupRequestSent = true;
+            ArmAnswerTimer();
+            var ok = PairWithActivationCode(code);
+            if (!ok)
+            {
+                StopAnswerTimer();
+                this.LogWarning("The ZRC SDK did not accept the activation request.");
+            }
+            RaisePairingStatus();
+            return ok ? PanelActionResult.Sent : PanelActionResult.Failed;
+        }
+
+        /// <summary>
+        /// One reconnect with the stored pairing now, outside the backoff. While the room is marked
+        /// connected it runs the health probe instead, which finds and repairs a silent drop.
+        /// </summary>
+        public string ReconnectNow()
+        {
+            if (_disposed || !_initialized) return PanelActionResult.Failed;
+            if (_awaitingAnswer) return PanelActionResult.Busy;
+            if (_isConnected)
+            {
+                this.LogInformation("Reconnect requested from the touch panel while connected; running the health probe.");
+                RunHealthCheck("touch panel reconnect");
+                RaisePairingStatus();
+                return PanelActionResult.Sent;
+            }
+
+            _hasStoredPairing = _sdk.CanRetryToPairLastRoom();
+            if (!_hasStoredPairing)
+            {
+                this.LogInformation("Reconnect requested from the touch panel, but there is no stored pairing; an activation code is needed.");
+                RaisePairingStatus();
+                return PanelActionResult.NotPaired;
+            }
+
+            this.LogInformation("Reconnect requested from the touch panel: calling RetryToPairRoom().");
+            _startupRequestSent = true;
+            ArmAnswerTimer();
+            var ok = RetryPair();
+            if (!ok)
+            {
+                StopAnswerTimer();
+                ScheduleReconnect();
+            }
+            RaisePairingStatus();
+            return ok ? PanelActionResult.Sent : PanelActionResult.Failed;
+        }
+
+        /// <summary>Clears the stored pairing; the room then needs a new activation code.</summary>
+        public string UnpairFromPanel()
+        {
+            if (_disposed || !_initialized) return PanelActionResult.Failed;
+            if (_awaitingAnswer) return PanelActionResult.Busy;
+            this.LogWarning("Unpair requested from the touch panel.");
+            return Unpair() ? PanelActionResult.Sent : PanelActionResult.Failed;
+        }
+
+        /// <summary>Restarts the Zoom Room PC. Needs a working link to the room.</summary>
+        public string RestartZoomRoomFromPanel()
+        {
+            if (_disposed || !_initialized) return PanelActionResult.Failed;
+            if (!_isConnected) return PanelActionResult.NotConnected;
+            this.LogWarning("Zoom Room PC restart requested from the touch panel.");
+            return Rc(nameof(RestartZoomRoomFromPanel), _sdk.RestartZoomRoomOS()) ? PanelActionResult.Sent : PanelActionResult.Failed;
+        }
+
+        private void RaisePairingStatus() => SafeRaise(() => PairingStatusChanged?.Invoke(this, EventArgs.Empty));
 
         // ── Device ────────────────────────────────────────────────────────────
 
@@ -969,6 +1115,7 @@ namespace PepperDash.Essentials.Plugins
                 this.LogInformation("Disconnected — reconnect attempt {Attempt} in {Delay}ms", _reconnectAttempt, delayMs);
             _reconnectTimer?.Dispose();
             _reconnectTimer = new CTimer(_ => RunReconnectAttempt(), null, delayMs);
+            _nextRetryUtc = DateTime.UtcNow.AddMilliseconds(delayMs);
         }
 
         // Runs on the loop's timer thread, never inside an SDK callback.
@@ -979,13 +1126,16 @@ namespace PepperDash.Essentials.Plugins
             {
                 if (!_sdk.CanRetryToPairLastRoom())
                 {
-                    this.LogWarning("Disconnected and no stored pairing credentials — cannot auto-reconnect.");
+                    this.LogWarning("Disconnected and no stored pairing credentials — cannot auto-reconnect. Enter an activation code on the touch panel.");
                     _noStoredPairing = true;
+                    _hasStoredPairing = false;
                     lock (_reconnectLock)
                     {
                         _reconnectTimer?.Dispose();
                         _reconnectTimer = null;
+                        _nextRetryUtc = null;
                     }
+                    RaisePairingStatus();
                     return;
                 }
 
@@ -1011,7 +1161,10 @@ namespace PepperDash.Essentials.Plugins
 
                 this.LogInformation("Auto-reconnect attempt {Attempt}: calling RetryToPairRoom()", attempt);
                 _lastPairUsedStoredCredentials = true;
+                _hasStoredPairing = true;
+                _lastAttemptUtc = DateTime.UtcNow;
                 _sdk.RetryToPairRoom();
+                RaisePairingStatus();
             }
             catch (Exception ex)
             {
@@ -1034,6 +1187,7 @@ namespace PepperDash.Essentials.Plugins
             _reconnectAttempt = 0;
             _reconnectTimer?.Dispose();
             _reconnectTimer = null;
+            _nextRetryUtc = null;
         }
 
         // ── Health watchdog ─────────────────────────────────────────────────────
@@ -1094,7 +1248,9 @@ namespace PepperDash.Essentials.Plugins
                         _isConnected = true;
                         CancelReconnect();
                         _policy.Connected();
+                        _pairingProblem = null;
                         SafeRaise(() => HealthStateChanged?.Invoke(this, true));
+                        RaisePairingStatus();
                     }
                     return;
                 }
@@ -1123,6 +1279,7 @@ namespace PepperDash.Essentials.Plugins
                 SafeRaise(() => HealthStateChanged?.Invoke(this, false));
             }
             ScheduleReconnect();
+            RaisePairingStatus();
         }
             /// <summary>SHA-256 compare of a staged file against an embedded resource stream; leaves the stream at position 0.</summary>
         private static bool SameContent(string path, Stream resource)

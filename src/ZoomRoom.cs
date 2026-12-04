@@ -825,6 +825,10 @@ namespace PepperDash.Essentials.Plugins
 			// Device-level glue (dial/invite, near-end camera mute, end-meeting, directory).
 			controller.AddDeviceMessenger(new ZoomRoomMessenger($"{Key}-zoomRoom-{controller.Key}", path, this));
 
+			// Touch panel connection card: pairing state + activate / reconnect / unpair / restart. Answers
+			// whether or not the room is connected (docs/panel-activation-and-resync.md).
+			controller.AddDeviceMessenger(new ZoomRoomConnectionMessenger($"{Key}-zoomRoomConnection-{controller.Key}", path, this));
+
 			// One messenger per capability interface (named after the interface, per the core convention).
 			controller.AddDeviceMessenger(new IHasParticipantsMessenger($"{Key}-participants-{controller.Key}", path, this));
 			controller.AddDeviceMessenger(new IHasParticipantPinUnpinMessenger($"{Key}-participantPin-{controller.Key}", path, this));

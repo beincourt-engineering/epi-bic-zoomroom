@@ -73,6 +73,26 @@ namespace PepperDash.Essentials.Plugins
         /// </summary>
         bool RepairWithConfiguredCode();
 
+        // ── Touch panel (docs/panel-activation-and-resync.md) ─────────────────
+
+        /// <summary>Raised whenever anything the panel's Zoom Room connection card shows changes.</summary>
+        event EventHandler PairingStatusChanged;
+
+        /// <summary>What the panel's connection card shows, read without any SDK call.</summary>
+        PairingFacts GetPairingFacts();
+
+        /// <summary>Pairs with a code typed on the panel; returns a <see cref="PanelActionResult"/> value.</summary>
+        string ActivateFromPanel(string activationCode);
+
+        /// <summary>Reconnects with the stored pairing now (health probe while connected); returns a <see cref="PanelActionResult"/> value.</summary>
+        string ReconnectNow();
+
+        /// <summary>Clears the stored pairing; returns a <see cref="PanelActionResult"/> value.</summary>
+        string UnpairFromPanel();
+
+        /// <summary>Restarts the Zoom Room PC; returns a <see cref="PanelActionResult"/> value.</summary>
+        string RestartZoomRoomFromPanel();
+
         // ── Device ────────────────────────────────────────────────────────────
 
         bool WakeUp();

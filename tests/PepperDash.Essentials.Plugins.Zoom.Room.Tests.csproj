@@ -32,5 +32,6 @@
     <Compile Include="..\src\SteadyReading.cs" Link="Plugin\SteadyReading.cs" />
     <Compile Include="..\src\Controller\ReconnectPolicy.cs" Link="Plugin\ReconnectPolicy.cs" />
     <Compile Include="..\src\Controller\ConnectionMessage.cs" Link="Plugin\ConnectionMessage.cs" />
+    <Compile Include="..\src\Controller\PanelPairing.cs" Link="Plugin\PanelPairing.cs" />
   </ItemGroup>
 </Project>

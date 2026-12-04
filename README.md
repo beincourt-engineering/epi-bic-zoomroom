@@ -68,7 +68,14 @@ The plugin registers the following console commands (operator access level):
 | `pairZoomRoom <activation-code>` | Pair the Zoom Room using the supplied activation code. |
 | `repairZoomRoom` | Reconnect to the last paired Zoom Room using stored credentials. Reconnect is normally **automatic** (see Connection watchdog below); this is the manual override. |
 | `unpairZoomRoom` | Unpair from the Zoom Room. |
-| `forceRepairZoom` | Clear stored credentials and re-pair using the activation code from configuration. Use this after rotating the activation code, when stored credentials would otherwise be reused. |
+| `forceRepairZoom` | Re-pair using the activation code from configuration. The stored pairing is kept, so a rejected code leaves the room as it was; run `unpairZoomRoom` first to discard it deliberately. |
+
+### From the touch panel
+
+The same pairing jobs can be done from the touch panel, whether or not the room is connected: the
+panel shows a "Zoom Room not activated" prompt with a code keypad, and a connection card in the
+technician view (long-press the logo) with Reconnect now, Enter activation code, Unpair and Restart
+Zoom Room PC. Contract and decisions: [docs/panel-activation-and-resync.md](docs/panel-activation-and-resync.md).
 
 ## Behavior notes
 

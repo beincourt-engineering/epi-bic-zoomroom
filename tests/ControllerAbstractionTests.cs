@@ -58,6 +58,11 @@ public class ControllerAbstractionTests
     [InlineData("RetryPair")]
     [InlineData("Unpair")]
     [InlineData("RepairWithConfiguredCode")]
+    [InlineData("GetPairingFacts")]
+    [InlineData("ActivateFromPanel")]
+    [InlineData("ReconnectNow")]
+    [InlineData("UnpairFromPanel")]
+    [InlineData("RestartZoomRoomFromPanel")]
     public void IZoomRoomController_Has_Lifecycle_Method(string methodName)
     {
         ControllerInterfaceType
