@@ -32,12 +32,20 @@ namespace PepperDash.Essentials.Plugins
         /// <summary>The pace once Zoom has refused the stored pairing twice in a row.</summary>
         public const int RefusedRetryMs = 600000;
 
+        /// <summary>
+        /// "Failed to connect to room" answers to the stored pairing in a row before the configured
+        /// activation code is tried. One such answer can mean the room is only offline for a moment, so
+        /// the code is not tried at the first.
+        /// </summary>
+        public const int StoredPairingFailuresBeforeCode = 3;
+
         private static readonly int[] FailureStepsMs = { 5000, 10000, 20000, 30000, 60000 };
 
         private static int _nextSlot = -1;
 
         private int _failures;
         private int _refusals;
+        private int _storedPairingFailures;
 
         /// <param name="slot">The room's place among the rooms sharing the SDK, from 0.</param>
         public ReconnectPolicy(int slot)
@@ -75,11 +83,25 @@ namespace PepperDash.Essentials.Plugins
             return (_refusals == 1 ? RefusalRecheckMs : RefusedRetryMs) + OffsetMs;
         }
 
+        /// <summary>"Failed to connect to room" answers to the stored pairing in a row, since the room last connected.</summary>
+        public int ConsecutiveStoredPairingFailures => _storedPairingFailures;
+
+        /// <summary>
+        /// Records a "failed to connect to room" answer to the stored pairing. True exactly once: when the
+        /// count reaches <see cref="StoredPairingFailuresBeforeCode"/>, the moment to try the configured code.
+        /// </summary>
+        public bool RecordStoredPairingFailure()
+        {
+            if (_storedPairingFailures < int.MaxValue) _storedPairingFailures++;
+            return _storedPairingFailures == StoredPairingFailuresBeforeCode;
+        }
+
         /// <summary>The room connected: the next problem starts the schedule from the beginning.</summary>
         public void Connected()
         {
             _failures = 0;
             _refusals = 0;
+            _storedPairingFailures = 0;
         }
     }
 }

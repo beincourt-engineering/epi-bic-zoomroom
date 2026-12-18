@@ -54,6 +54,13 @@ namespace PepperDash.Essentials.Plugins
         // pairing during a network outage; retrying the stored pairing recovers when the network returns.
         private static readonly int[] StoredPairingRejectedCodes = { 5002, 100000401 };
         private const long StoredPairingFallbackDelayMs = 2000;
+
+        // "Failed to connect to room". Not a refusal: a room that is offline answers it too, so it keeps
+        // retrying the stored pairing. But a stored pairing Zoom no longer honours can answer it for good,
+        // so after ReconnectPolicy.StoredPairingFailuresBeforeCode of them in a row an unused configured
+        // activation code is tried once. The stored pairing is kept, so a room that was only offline
+        // still reconnects with it if the code is turned down.
+        private const int StoredPairingConnectFailedCode = 100;
         private bool _lastPairUsedStoredCredentials;
         private bool _storedPairingFallbackUsed;
         private CTimer _storedPairingFallbackTimer;
@@ -328,9 +335,18 @@ namespace PepperDash.Essentials.Plugins
                 {
                     this.LogInformation("PairRoomResult: [{ErrorCode}] {Message}",
                         e.ErrorCode, ZrcSdkCodes.GetPairRoomResultDescription(e.ErrorCode));
+                    if (_lastPairUsedStoredCredentials && e.ErrorCode == StoredPairingConnectFailedCode
+                        && _policy.RecordStoredPairingFailure()
+                        && ScheduleConfiguredCodeFallback(e.ErrorCode, "Failed to connect with the stored pairing "
+                            + ReconnectPolicy.StoredPairingFailuresBeforeCode + " times in a row"))
+                    {
+                        // Gives the code's answer time to arrive before the loop asks with the stored
+                        // pairing again.
+                        RescheduleReconnect(ReconnectPolicy.RefusalRecheckMs + _policy.OffsetMs);
+                    }
                     // Any other failure (room or cloud unreachable, a bad code): keep asking. No-op
                     // when the reconnect loop is already running.
-                    if (!_isConnected) ScheduleReconnect();
+                    else if (!_isConnected) ScheduleReconnect();
                 }
                 SafeRaise(() => PairRoomResult?.Invoke(this, e));
                 RaisePairingStatus();
@@ -643,18 +659,9 @@ namespace PepperDash.Essentials.Plugins
             if (refusals == 1)
             {
                 this.LogInformation("PairRoomResult: [{ErrorCode}] {Message}", errorCode, description);
-                if (!string.IsNullOrEmpty(_activationCode) && !ConfiguredCodeAlreadyPaired() && !_storedPairingFallbackUsed)
+                if (ScheduleConfiguredCodeFallback(errorCode, "Zoom refused the stored pairing"))
                 {
-                    _storedPairingFallbackUsed = true;
                     tryingConfiguredCode = true;
-                    this.LogWarning("Zoom refused the stored pairing (code {Code}); re-pairing with the configured activation code.", errorCode);
-                    _storedPairingFallbackTimer?.Dispose();
-                    _storedPairingFallbackTimer = new CTimer(_ =>
-                    {
-                        if (_disposed) return;
-                        try { RepairWithConfiguredCode(); }
-                        catch (Exception ex) { this.LogError(ex, "Re-pairing with the configured activation code failed: {Message}", ex.Message); }
-                    }, null, StoredPairingFallbackDelayMs);
                 }
                 else
                 {
@@ -681,6 +688,26 @@ namespace PepperDash.Essentials.Plugins
 
             // Replaces the loop's next step, which was set for a failure that is not a refusal.
             RescheduleReconnect(delayMs);
+        }
+
+        // Tries the configured activation code once, shortly, when there is one that has not paired this
+        // room and it has not been tried since the room last connected. Only a timer is started here, so
+        // it is safe from inside an SDK callback. Returns false when the code is not tried.
+        private bool ScheduleConfiguredCodeFallback(int errorCode, string reason)
+        {
+            if (string.IsNullOrEmpty(_activationCode) || ConfiguredCodeAlreadyPaired() || _storedPairingFallbackUsed)
+                return false;
+
+            _storedPairingFallbackUsed = true;
+            this.LogWarning("{Reason} (code {Code}); re-pairing with the configured activation code.", reason, errorCode);
+            _storedPairingFallbackTimer?.Dispose();
+            _storedPairingFallbackTimer = new CTimer(_ =>
+            {
+                if (_disposed) return;
+                try { RepairWithConfiguredCode(); }
+                catch (Exception ex) { this.LogError(ex, "Re-pairing with the configured activation code failed: {Message}", ex.Message); }
+            }, null, StoredPairingFallbackDelayMs);
+            return true;
         }
 
         // ── Touch panel (docs/panel-activation-and-resync.md) ───────────────────

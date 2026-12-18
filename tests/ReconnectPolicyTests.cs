@@ -86,4 +86,28 @@ public class ReconnectPolicyTests
         second.Should().Be(first + 1);
         first.Should().BeGreaterThanOrEqualTo(0);
     }
+
+    [Fact]
+    public void The_Configured_Code_Is_Due_At_The_Third_Stored_Pairing_Failure_In_A_Row_And_Only_Then()
+    {
+        var policy = new ReconnectPolicy(0);
+        var due = Enumerable.Range(0, 6).Select(_ => policy.RecordStoredPairingFailure()).ToArray();
+
+        due.Should().Equal(false, false, true, false, false, false);
+        policy.ConsecutiveStoredPairingFailures.Should().Be(6);
+    }
+
+    [Fact]
+    public void Connecting_Starts_The_Stored_Pairing_Failure_Count_Over()
+    {
+        var policy = new ReconnectPolicy(0);
+        policy.RecordStoredPairingFailure();
+        policy.RecordStoredPairingFailure();
+        policy.Connected();
+
+        policy.ConsecutiveStoredPairingFailures.Should().Be(0);
+        policy.RecordStoredPairingFailure().Should().BeFalse();
+        policy.RecordStoredPairingFailure().Should().BeFalse();
+        policy.RecordStoredPairingFailure().Should().BeTrue();
+    }
 }

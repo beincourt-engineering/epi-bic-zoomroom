@@ -63,4 +63,34 @@ public class ReconnectLoopSourceTests
         recovered.Groups["block"].Value.Should().Contain("CancelReconnect();");
         recovered.Groups["block"].Value.Should().Contain("_policy.Connected();");
     }
+
+    [Fact]
+    public void Repeated_Failures_Of_The_Stored_Pairing_Fall_Back_To_The_Configured_Code()
+    {
+        // "Failed to connect to room" (100) is not a refusal, so it used to retry the stored pairing
+        // forever and never try a new configured code.
+        Source.Should().Contain("private const int StoredPairingConnectFailedCode = 100;");
+        Regex.IsMatch(Source,
+                @"_lastPairUsedStoredCredentials && e\.ErrorCode == StoredPairingConnectFailedCode\s*&& _policy\.RecordStoredPairingFailure\(\)\s*&& ScheduleConfiguredCodeFallback\(",
+                RegexOptions.Singleline)
+            .Should().BeTrue("only answers to the stored pairing count, and only the third in a row tries the code");
+    }
+
+    [Fact]
+    public void The_Code_Fallback_Is_Tried_Once_And_Never_With_A_Code_That_Already_Paired()
+    {
+        var body = Method("private bool ScheduleConfiguredCodeFallback(");
+
+        body.Should().Contain("string.IsNullOrEmpty(_activationCode) || ConfiguredCodeAlreadyPaired() || _storedPairingFallbackUsed");
+        body.Should().Contain("_storedPairingFallbackUsed = true;");
+        body.Should().Contain("RepairWithConfiguredCode()", "re-pairing keeps the stored pairing if the code is turned down");
+        body.Should().NotContain("UnpairRoom", "the stored pairing must survive a failed code");
+    }
+
+    [Fact]
+    public void A_Refusal_Still_Uses_The_Same_Code_Fallback()
+    {
+        Method("private void OnStoredPairingRefused(int errorCode)")
+            .Should().Contain("ScheduleConfiguredCodeFallback(errorCode,");
+    }
 }
