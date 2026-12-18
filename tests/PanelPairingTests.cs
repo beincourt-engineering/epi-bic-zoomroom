@@ -140,7 +140,8 @@ public class PanelPairingTests
         json.Properties().Select(p => p.Name).Should().BeEquivalentTo(new[]
         {
             "connection", "pairing", "message", "lastResultCode", "lastAttemptAt", "nextRetryAt",
-            "codeConfigured", "codeUsed", "lastAction", "lastActionResult", "lastActionAt",
+            "codeConfigured", "codeUsed", "activationCode", "lastCodeSent",
+            "lastAction", "lastActionResult", "lastActionAt",
         });
         json["connection"]!.Value<string>().Should().Be("connecting");
         json["pairing"]!.Value<string>().Should().Be("paired");
@@ -155,5 +156,22 @@ public class PanelPairingTests
     {
         var f = new PairingFacts { IsConnected = true, NextRetryUtc = DateTime.UtcNow };
         PanelPairing.ToState(f, null!, null!, null).NextRetryAt.Should().BeNull();
+    }
+
+    [Fact]
+    public void State_Carries_The_Configured_And_Last_Sent_Codes()
+    {
+        var f = new PairingFacts { ConfiguredCode = "1111-2222-3333-4444", LastCodeSent = "5555-6666-7777-8888" };
+        var state = PanelPairing.ToState(f, null!, null!, null);
+        state.ActivationCode.Should().Be("1111-2222-3333-4444");
+        state.LastCodeSent.Should().Be("5555-6666-7777-8888");
+    }
+
+    [Fact]
+    public void Missing_Codes_Are_Null()
+    {
+        var state = PanelPairing.ToState(new PairingFacts { ConfiguredCode = "" }, null!, null!, null);
+        state.ActivationCode.Should().BeNull();
+        state.LastCodeSent.Should().BeNull();
     }
 }

@@ -725,6 +725,8 @@ namespace PepperDash.Essentials.Plugins
             ConsecutiveRefusals = _policy.ConsecutiveRefusals,
             CodeConfigured = !string.IsNullOrEmpty(_activationCode),
             CodeUsed = ConfiguredCodeAlreadyPaired(),
+            ConfiguredCode = _activationCode,
+            LastCodeSent = _lastPairActivationCode,
             LastAttemptUtc = _lastAttemptUtc,
             NextRetryUtc = _nextRetryUtc,
             PairingProblem = _pairingProblem,

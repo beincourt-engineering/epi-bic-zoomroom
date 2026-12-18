@@ -62,6 +62,7 @@ State message `zoomRoomConnection`:
 | `lastAttemptAt` | when the last pair or reconnect was tried, as ISO UTC (the panel shows local time) |
 | `nextRetryAt` | when the loop tries again, as ISO UTC, or null when it has stopped or the room is connected |
 | `codeConfigured` / `codeUsed` | whether config holds a code, and whether that code already paired this room |
+| `activationCode` / `lastCodeSent` | the configured code, and the code most recently sent to Zoom (null when none) |
 | `lastAction` / `lastActionResult` / `lastActionAt` | the last panel action (`activate`, `reconnectNow`, `unpair`, `restartZoomRoom`), its result (`sent`, `invalidCode`, `busy`, `notPaired`, `notConnected`, `failed`) and when, as ISO UTC |
 
 The object rides the Zoom Room's device state as `zoomRoomConnection` (path `/device/<zoomRoomKey>`).

@@ -36,6 +36,12 @@ namespace PepperDash.Essentials.Plugins
         public bool CodeConfigured { get; set; }
         public bool CodeUsed { get; set; }
 
+        /// <summary>The activation code in the configuration file.</summary>
+        public string ConfiguredCode { get; set; }
+
+        /// <summary>The activation code most recently sent to Zoom (configured or typed on the panel).</summary>
+        public string LastCodeSent { get; set; }
+
         public DateTime? LastAttemptUtc { get; set; }
         public DateTime? NextRetryUtc { get; set; }
 
@@ -58,6 +64,8 @@ namespace PepperDash.Essentials.Plugins
         [JsonProperty("nextRetryAt")] public string NextRetryAt { get; set; }
         [JsonProperty("codeConfigured")] public bool CodeConfigured { get; set; }
         [JsonProperty("codeUsed")] public bool CodeUsed { get; set; }
+        [JsonProperty("activationCode")] public string ActivationCode { get; set; }
+        [JsonProperty("lastCodeSent")] public string LastCodeSent { get; set; }
         [JsonProperty("lastAction")] public string LastAction { get; set; }
         [JsonProperty("lastActionResult")] public string LastActionResult { get; set; }
         [JsonProperty("lastActionAt")] public string LastActionAt { get; set; }
@@ -177,6 +185,8 @@ namespace PepperDash.Essentials.Plugins
                 NextRetryAt = f.IsConnected ? null : Iso(f.NextRetryUtc),
                 CodeConfigured = f.CodeConfigured,
                 CodeUsed = f.CodeUsed,
+                ActivationCode = string.IsNullOrEmpty(f.ConfiguredCode) ? null : f.ConfiguredCode,
+                LastCodeSent = string.IsNullOrEmpty(f.LastCodeSent) ? null : f.LastCodeSent,
                 LastAction = lastAction,
                 LastActionResult = lastActionResult,
                 LastActionAt = Iso(lastActionUtc),
