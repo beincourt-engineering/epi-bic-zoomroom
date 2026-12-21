@@ -33,5 +33,6 @@
     <Compile Include="..\src\Controller\ReconnectPolicy.cs" Link="Plugin\ReconnectPolicy.cs" />
     <Compile Include="..\src\Controller\ConnectionMessage.cs" Link="Plugin\ConnectionMessage.cs" />
     <Compile Include="..\src\Controller\PanelPairing.cs" Link="Plugin\PanelPairing.cs" />
+    <Compile Include="..\src\Controller\HdmiShareRule.cs" Link="Plugin\HdmiShareRule.cs" />
   </ItemGroup>
 </Project>

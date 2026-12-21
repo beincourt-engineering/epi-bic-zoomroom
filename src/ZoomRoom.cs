@@ -1927,6 +1927,14 @@ namespace PepperDash.Essentials.Plugins
 		/// </summary>
 		public override void StartSharing()
 		{
+			// The room re-routes the content input while a share runs (annotation, a new source) and asks
+			// again each time; the Zoom Room refuses a start while its HDMI share is on (HdmiShareRule).
+			if (HdmiShareRule.SkipStart(Status.Sharing.isSharingBlackMagic, _weRequestedHdmiSharing))
+			{
+				this.LogDebug("StartSharing: the HDMI share is already on, nothing to do");
+				return;
+			}
+
 			if (!Status.Sharing.isBlackMagicConnected || !Status.Sharing.isBlackMagicDataAvailable)
 			{
 				this.LogWarning("StartSharing: no HDMI source detected (connected={Connected} dataAvailable={DataAvailable}) — ShareBlackMagic will likely fail",

@@ -865,6 +865,16 @@ namespace PepperDash.Essentials.Plugins
             return ok;
         }
 
+        // Like Rc, for the HDMI share: a refusal is logged but never counts toward the health check
+        // (HdmiShareRule.RefusalCountsAsConnectionFailure), while a success still clears the count.
+        private bool RcShare(string op, bool ok)
+        {
+            if (ok) return Rc(op, true);
+            this.LogWarning("SDK call {Op} refused (the share is already on, or the HDMI input has no signal)", op);
+            if (HdmiShareRule.RefusalCountsAsConnectionFailure) NoteCommandResult(false);
+            return false;
+        }
+
         // Connection guard for outbound commands: returns false and logs when the SDK is not yet
         // Connected/Established (#25 — centralised here so every command is gated uniformly
         // instead of ad-hoc EnsureConnected() checks scattered across ZoomRoom).
@@ -1004,7 +1014,8 @@ namespace PepperDash.Essentials.Plugins
         public bool LaunchSharingMeeting(bool isInLocalShare, int displayState) => Guard(nameof(LaunchSharingMeeting)) && Rc(nameof(LaunchSharingMeeting), _sdk.LaunchSharingMeeting(isInLocalShare, displayState));
         public bool SwitchFromLocalPresentationToNormalMeeting()                => Guard(nameof(SwitchFromLocalPresentationToNormalMeeting)) && Rc(nameof(SwitchFromLocalPresentationToNormalMeeting), _sdk.SwitchFromLocalPresentationToNormalMeeting());
         public bool ShowSharingInstruction(bool show, int instructionState)     => Guard(nameof(ShowSharingInstruction)) && Rc(nameof(ShowSharingInstruction), _sdk.ShowSharingInstruction(show, instructionState));
-        public bool ShareBlackMagic(bool isStart, bool isViewLocally)           => Guard(nameof(ShareBlackMagic)) && Rc(nameof(ShareBlackMagic), _sdk.ShareBlackMagic(isStart, isViewLocally));
+        // A refused HDMI share is about the share or the input's signal, not the link (HdmiShareRule).
+        public bool ShareBlackMagic(bool isStart, bool isViewLocally)           => Guard(nameof(ShareBlackMagic)) && RcShare(nameof(ShareBlackMagic), _sdk.ShareBlackMagic(isStart, isViewLocally));
 
         // ── Waiting room ──────────────────────────────────────────────────────
 
