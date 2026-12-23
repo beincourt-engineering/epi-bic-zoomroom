@@ -28,6 +28,7 @@ namespace PepperDash.Essentials.Plugins
 		private readonly object _multiCameraLock = new object();
 		private readonly Dictionary<string, bool> _multiCameraWanted = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 		private CTimer _multiCameraTimer;
+		private int _multiCameraRetries;
 
 		/// <summary>
 		/// Turns the camera on camera input <paramref name="inputPortKey"/> (e.g. "usbIn2") on or off
@@ -44,7 +45,10 @@ namespace PepperDash.Essentials.Plugins
 			}
 
 			lock (_multiCameraLock)
+			{
 				_multiCameraWanted[inputPortKey] = selected;
+				_multiCameraRetries = 0;
+			}
 
 			this.LogInformation("Multi-camera: camera input '{Input}' {State}", inputPortKey, selected ? "on" : "off");
 			ScheduleMultiCameraApply(MultiCameraApplyDelayMs);
@@ -78,6 +82,7 @@ namespace PepperDash.Essentials.Plugins
 					.ToArray();
 
 			var cameras = _controller.GetCameras() ?? new CameraDevice[0];
+			var retry = false;
 			foreach (var entry in wanted)
 			{
 				var match = _props.MultiCameraInputs[entry.Key];
@@ -99,12 +104,23 @@ namespace PepperDash.Essentials.Plugins
 				if (code != 0)
 				{
 					ForgetExpectedCameraTile(entry.Key);
+					// Zoom still counts a camera for a moment after it is deselected, so the one taking its
+					// place is refused at first.
+					if (MultiCameraRetryRule.ShouldRetry(code, _multiCameraRetries))
+						retry = true;
+					else if (code == MultiCameraRetryRule.LimitReached)
+						this.LogWarning("Multi-camera: Zoom has no room for \"{Camera}\" (input '{Input}'); too many cameras are on", CameraLabel(camera), entry.Key);
 					continue;
 				}
 				if (!IsInCall) continue;
 				ScheduleMultiCameraApply(MultiCameraJoinWaitMs);
 				return;
 			}
+
+			if (!retry) return;
+			lock (_multiCameraLock)
+				_multiCameraRetries++;
+			ScheduleMultiCameraApply(MultiCameraRetryRule.RetryDelayMs);
 		}
 
 		private static CameraDevice FindCamera(IEnumerable<CameraDevice> cameras, string match)

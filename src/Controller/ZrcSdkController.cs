@@ -875,6 +875,15 @@ namespace PepperDash.Essentials.Plugins
             return false;
         }
 
+        // Like Rc, for multi-camera: a camera refused because Zoom is at its limit is tried again by the caller,
+        // and never counts toward the health check (MultiCameraRetryRule.CountsAsConnectionFailure).
+        private int RcMultiCamera(int code)
+        {
+            if (code == 0 || MultiCameraRetryRule.CountsAsConnectionFailure(code)) return Rc(nameof(SelectMultipleCamera), code);
+            this.LogDebug("SDK call {Op} refused: multi-camera is at its limit", nameof(SelectMultipleCamera));
+            return code;
+        }
+
         // Connection guard for outbound commands: returns false and logs when the SDK is not yet
         // Connected/Established (#25 — centralised here so every command is gated uniformly
         // instead of ad-hoc EnsureConnected() checks scattered across ZoomRoom).
@@ -973,7 +982,7 @@ namespace PepperDash.Essentials.Plugins
         public int SetCameraDisplayName(string deviceId, string displayName)
             => Guard(nameof(SetCameraDisplayName)) ? Rc(nameof(SetCameraDisplayName), _sdk.SetCameraDisplayName(deviceId, displayName)) : -1;
         public int SelectMultipleCamera(string deviceId, bool selected)
-            => Guard(nameof(SelectMultipleCamera)) ? Rc(nameof(SelectMultipleCamera), _sdk.SelectMultipleCamera(deviceId, selected)) : -1;
+            => Guard(nameof(SelectMultipleCamera)) ? RcMultiCamera(_sdk.SelectMultipleCamera(deviceId, selected)) : -1;
         public bool SetCurrentCamera(string deviceId)   => Guard(nameof(SetCurrentCamera)) && Rc(nameof(SetCurrentCamera), _sdk.SetCurrentCamera(deviceId));
         public bool SetCameraPreset(uint index, string deviceId)  => Guard(nameof(SetCameraPreset)) && Rc(nameof(SetCameraPreset), _sdk.SetCameraPreset(index, deviceId ?? ""));
         public bool GoToCameraPreset(uint index, string deviceId) => Guard(nameof(GoToCameraPreset)) && Rc(nameof(GoToCameraPreset), _sdk.GoToCameraPreset(index, deviceId ?? ""));

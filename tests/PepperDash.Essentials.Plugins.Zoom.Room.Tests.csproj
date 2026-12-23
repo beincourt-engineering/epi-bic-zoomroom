@@ -34,5 +34,6 @@
     <Compile Include="..\src\Controller\ConnectionMessage.cs" Link="Plugin\ConnectionMessage.cs" />
     <Compile Include="..\src\Controller\PanelPairing.cs" Link="Plugin\PanelPairing.cs" />
     <Compile Include="..\src\Controller\HdmiShareRule.cs" Link="Plugin\HdmiShareRule.cs" />
+    <Compile Include="..\src\Controller\MultiCameraRetryRule.cs" Link="Plugin\MultiCameraRetryRule.cs" />
   </ItemGroup>
 </Project>
