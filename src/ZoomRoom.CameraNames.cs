@@ -67,6 +67,7 @@ namespace PepperDash.Essentials.Plugins
 			var soon = _cameraTileJustTagged;
 			_cameraTileJustTagged = false;
 			if (!IsInCall) return;
+			if (IdentifyCameraTiles()) return;
 
 			var tiles = GetCameraTiles();
 			var renames = new List<(int Tile, string Name, int UserId)>();

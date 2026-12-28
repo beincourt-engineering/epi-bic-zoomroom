@@ -1400,6 +1400,8 @@ namespace PepperDash.Essentials.Plugins
 				_cameraTileZoomNameByUserId.Clear();
 				_cameraTileInputByUserId.Clear();
 				_expectedCameraTileInputs.Clear();
+				_cyclingCameraInput = null;
+				_cameraTileCycles = 0;
 				Participants.CurrentParticipants = new System.Collections.Generic.List<Participant>();
 			}
 			ParticipantCountFeedback.FireUpdate();

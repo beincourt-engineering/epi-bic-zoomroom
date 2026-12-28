@@ -25,10 +25,18 @@ namespace PepperDash.Essentials.Plugins
 		// it goes as soon as the tile has joined (LearnCameraTileInputs).
 		private const int MultiCameraJoinWaitMs = 4000;
 
+		// How long a camera stays off while its tile is being identified: long enough for the tile to leave.
+		private const int MultiCameraCycleOffMs = 1000;
+
 		private readonly object _multiCameraLock = new object();
 		private readonly Dictionary<string, bool> _multiCameraWanted = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 		private CTimer _multiCameraTimer;
 		private int _multiCameraRetries;
+
+		// The camera turned off to find out which tile is its own (IdentifyCameraTiles), until it is on again.
+		private volatile string _cyclingCameraInput;
+		private int _cameraTileCycles;
+		private const int MaxCameraTileCycles = 3;
 
 		/// <summary>
 		/// Turns the camera on camera input <paramref name="inputPortKey"/> (e.g. "usbIn2") on or off
@@ -85,15 +93,22 @@ namespace PepperDash.Essentials.Plugins
 			var retry = false;
 			foreach (var entry in wanted)
 			{
+				if (!entry.Value && string.Equals(entry.Key, _cyclingCameraInput, StringComparison.OrdinalIgnoreCase))
+					_cyclingCameraInput = null;
+
 				var match = _props.MultiCameraInputs[entry.Key];
 				var camera = FindCamera(cameras, match);
 				if (camera == null)
 				{
+					// Gone from Zoom's list while off to identify its tile: stop waiting, so the names still go out.
+					if (string.Equals(entry.Key, _cyclingCameraInput, StringComparison.OrdinalIgnoreCase)) _cyclingCameraInput = null;
 					this.LogWarning("Multi-camera: no Zoom Room camera matches '{Match}' (input '{Input}'); see zoomMultiCamera list", match, entry.Key);
 					continue;
 				}
 
-				if (camera.IsSelectedAsMultiDevice == entry.Value) continue;
+				// A camera turned off to identify its tile goes back on even if Zoom's list still shows it on.
+				var cycled = entry.Value && string.Equals(entry.Key, _cyclingCameraInput, StringComparison.OrdinalIgnoreCase);
+				if (camera.IsSelectedAsMultiDevice == entry.Value && !cycled) continue;
 
 				if (entry.Value) ExpectCameraTile(entry.Key);
 				var code = _controller.SelectMultipleCamera(camera.Id, entry.Value);
@@ -101,6 +116,7 @@ namespace PepperDash.Essentials.Plugins
 					entry.Value ? "select" : "deselect", CameraLabel(camera), entry.Key, code);
 
 				if (!entry.Value) continue;
+				if (cycled && code == 0) _cyclingCameraInput = null;
 				if (code != 0)
 				{
 					ForgetExpectedCameraTile(entry.Key);
@@ -108,7 +124,10 @@ namespace PepperDash.Essentials.Plugins
 					// place is refused at first.
 					if (MultiCameraRetryRule.ShouldRetry(code, _multiCameraRetries))
 						retry = true;
-					else if (code == MultiCameraRetryRule.LimitReached)
+					else if (cycled)
+						_cyclingCameraInput = null;
+
+					if (!retry && code == MultiCameraRetryRule.LimitReached)
 						this.LogWarning("Multi-camera: Zoom has no room for \"{Camera}\" (input '{Input}'); too many cameras are on", CameraLabel(camera), entry.Key);
 					continue;
 				}
@@ -121,6 +140,71 @@ namespace PepperDash.Essentials.Plugins
 			lock (_multiCameraLock)
 				_multiCameraRetries++;
 			ScheduleMultiCameraApply(MultiCameraRetryRule.RetryDelayMs);
+		}
+
+		/// <summary>
+		/// Matches tiles to cameras that were already on when the meeting started (see
+		/// <see cref="CameraTileIdentify"/>). Returns true while a camera is being turned off and on for it, when
+		/// the tiles should not be named yet. Runs on the tile name timer, never inside an SDK event.
+		/// </summary>
+		private bool IdentifyCameraTiles()
+		{
+			if (_cyclingCameraInput != null) return true;
+			if (_props.MultiCameraInputs == null) return false;
+
+			KeyValuePair<string, bool>[] inputs;
+			lock (_multiCameraLock)
+				inputs = _props.MultiCameraInputs.Keys
+					.OrderBy(CameraInputTile)
+					.Select(k => new KeyValuePair<string, bool>(k, _multiCameraWanted.TryGetValue(k, out var on) && on))
+					.ToArray();
+
+			string input;
+			lock (_participantLock)
+			{
+				var self = _participantInfoByUserId.Values.FirstOrDefault(p => p.IsMySelf);
+				if (self == null) return false;
+
+				var unknown = _participantInfoByUserId.Values
+					.Where(p => !p.IsMySelf && p.ParentUserID != 0 && p.ParentUserID == self.UserID && !_cameraTileInputByUserId.ContainsKey(p.UserID))
+					.Select(p => p.UserID)
+					.ToList();
+
+				if (_expectedCameraTileInputs.Any(e => e.Value > DateTime.UtcNow))
+				{
+					// The cycled camera is on its way back; the tiles left can be named once it is in.
+					if (_cameraTileCycles == 0 || unknown.Count == 0) return false;
+					ScheduleCameraTileNames();
+					return true;
+				}
+
+				switch (CameraTileIdentify.Next(inputs, _cameraTileInputByUserId.Values.ToList(), unknown.Count, out input))
+				{
+					case CameraTileIdentify.Step.Assign:
+						_cameraTileInputByUserId[unknown[0]] = input;
+						this.LogInformation("Multi-camera: tile userId={UserId} is the camera on input '{Input}', the only one left", unknown[0], input);
+						return false;
+					case CameraTileIdentify.Step.None:
+						return false;
+				}
+			}
+
+			if (_cameraTileCycles >= MaxCameraTileCycles) return false;
+			var camera = FindCamera(_controller.GetCameras() ?? new CameraDevice[0], _props.MultiCameraInputs[input]);
+			if (camera == null) return false;
+
+			_cameraTileCycles++;
+			_cyclingCameraInput = input;
+			var code = _controller.SelectMultipleCamera(camera.Id, false);
+			this.LogInformation("Multi-camera: turning \"{Camera}\" (input '{Input}') off and on to find its tile, result={Code}", CameraLabel(camera), input, code);
+			if (code != 0)
+			{
+				_cyclingCameraInput = null;
+				return false;
+			}
+
+			ScheduleMultiCameraApply(MultiCameraCycleOffMs);
+			return true;
 		}
 
 		private static CameraDevice FindCamera(IEnumerable<CameraDevice> cameras, string match)
