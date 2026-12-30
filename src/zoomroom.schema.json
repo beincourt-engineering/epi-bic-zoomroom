@@ -59,6 +59,10 @@
         "supportsCameraOff": {
           "type": "boolean"
         },
+        "reportPcHealth": {
+          "type": "boolean",
+          "description": "False leaves the Room PC's CPU and memory statistics off, for a room with no telemetry to report them to. Defaults to true."
+        },
         "showMultiSpeakerLayout": {
           "type": "boolean",
           "description": "Whether to offer \"Multi-Speaker\" as a selectable layout. The ZRC SDK exposes no command to enter Multi-Speaker, so the button is a no-op if pressed. Defaults to false (hidden)."

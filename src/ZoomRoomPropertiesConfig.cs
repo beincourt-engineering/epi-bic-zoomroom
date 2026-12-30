@@ -117,6 +117,13 @@ namespace PepperDash.Essentials.Plugins
         [JsonProperty("multiCameraInputs", NullValueHandling = NullValueHandling.Ignore)]
         public System.Collections.Generic.Dictionary<string, string> MultiCameraInputs { get; set; }
 
+        /// <summary>
+        /// Optional. False leaves the Room PC's statistics (its CPU and memory use) off, for a room with no
+        /// telemetry to report them to: the Zoom Room then never sends them. Defaults to true.
+        /// </summary>
+        [JsonProperty("reportPcHealth")]
+        public bool ReportPcHealth { get; set; } = true;
+
         // communicationMonitorProperties is kept for back-compat but is no longer used —
         // the SDK is event-driven and requires no polling.
     }

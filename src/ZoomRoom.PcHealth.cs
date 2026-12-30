@@ -40,6 +40,9 @@ namespace PepperDash.Essentials.Plugins
 
 		private void SchedulePcStatisticsEnable()
 		{
+			// Off after every connect, so not asking for them is enough (config reportPcHealth false).
+			if (!_props.ReportPcHealth) return;
+
 			lock (_pcStatisticsLock)
 			{
 				_pcStatisticsTimer?.Stop();

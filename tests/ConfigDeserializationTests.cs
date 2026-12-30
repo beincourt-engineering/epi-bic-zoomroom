@@ -45,6 +45,7 @@ public class ConfigDeserializationTests
     [InlineData("sdkConfigPath")]
     [InlineData("sdkRoomId")]
     [InlineData("hiddenContactNames")]
+    [InlineData("reportPcHealth")]
     public void ZoomRoomPropertiesConfig_Property_Has_JsonPropertyAttribute(string jsonName)
     {
         var hasAttribute = PropertiesConfigType
